@@ -1,0 +1,78 @@
+
+
+services:
+  # Одноразовая инициализация Laravel (если папка пустая)
+  laravel-init:
+    image: composer:2
+    container_name: cars-init
+    working_dir: /var/www
+    volumes:
+      - .:/var/www
+    command: >
+      sh -c '
+        if [ ! -f /var/www/artisan ]; then
+          rm -rf /tmp/laravel-bootstrap &&
+          composer create-project laravel/laravel /tmp/laravel-bootstrap --no-interaction &&
+          cp -rn /tmp/laravel-bootstrap/. /var/www/ &&
+          rm -rf /tmp/laravel-bootstrap
+        fi
+      '
+    restart: "no"
+  # Наше PHP-приложение
+  app-laravel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: cars-app
+    container_name: cars-backend
+    restart: unless-stopped
+    tty: true
+    environment:
+      SERVICE_NAME: app
+    volumes:
+      - .:/var/www
+    networks:
+      - cars-network
+
+  # Веб-сервер Nginx
+  webserver:
+    image: nginx:alpine
+    container_name: cars-webserver
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    volumes:
+      - .:/var/www
+      - ./docker/nginx:/etc/nginx/conf.d
+    networks:
+      - cars-network
+    depends_on:
+      - app-laravel
+
+  # База данных MySQL
+  mysql-laravel:
+    image: mysql:8.0
+    container_name: cars-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: cars_db
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_USER: cars_user
+      MYSQL_PASSWORD: user_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - cars-db-data:/var/lib/mysql
+    networks:
+      - cars-network
+
+networks:
+  cars-network:
+    driver: bridge
+
+volumes:
+  cars-db-data:
+    driver: local
