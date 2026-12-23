@@ -58,3 +58,5 @@ curl -s -H "Accept: application/json" "http://localhost:8081/api/cars?page=1&per
 - **API автомобилей:** [GET http://localhost:8081/api/cars](http://localhost:8081/api/cars)
 - **API производителей:** [GET http://localhost:8081/api/manufacturers](http://localhost:8081/api/manufacturers)
 - **API дилеров:** [GET http://localhost:8081/api/dealers](http://localhost:8081/api/dealers)
+
+## Добавляем производителей диллеры машины, проверяем как все фильтруется
