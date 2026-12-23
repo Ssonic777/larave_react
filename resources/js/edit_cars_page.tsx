@@ -24,12 +24,14 @@ interface Manufacturer {
 }
 
 interface Dealer {
-  id: number | string;
-  name: string;
-  city?: string | null;
-  country?: string | null;
-  manufacturer_ids?: Array<number | string>;
-  manufacturers?: Manufacturer[];
+    id: number;
+    name: string;
+    city: string;
+    country: string;
+    cars_count: number;
+    staff_count: number;
+    manufacturers?: { id: number; name: string }[];
+    manufacturer_ids?: number[];
 }
 
 interface CarRecord {
@@ -41,9 +43,7 @@ interface CarRecord {
   fuel_type: FuelType | string;
   price: number | string;
   manufacturer_id?: number | string | null;
-  dealer_id?: number | string | null;
   manufacturer?: Manufacturer | null;
-  dealer?: Dealer | null;
 }
 
 interface EditCarsPageProps {
@@ -59,14 +59,14 @@ const extractList = <T,>(payload: unknown): T[] => {
   return [];
 };
 
-const getDealerManufacturerIds = (dealer: Dealer): string[] => {
-  if (Array.isArray(dealer.manufacturer_ids)) {
-    return dealer.manufacturer_ids.map(String);
-  }
-  if (Array.isArray(dealer.manufacturers)) {
-    return dealer.manufacturers.map((m) => String(m.id));
-  }
-  return [];
+const getDealerManufacturerIds = (dealer: Dealer): number[] => {
+    if (Array.isArray(dealer.manufacturer_ids)) {
+        return dealer.manufacturer_ids.map(Number);
+    }
+    if (Array.isArray(dealer.manufacturers)) {
+        return dealer.manufacturers.map((m) => Number(m.id));
+    }
+    return [];
 };
 
 export default function EditCarsPage({ onBack }: EditCarsPageProps) {
@@ -92,11 +92,14 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
   const [dName, setDName] = useState('');
   const [dCity, setDCity] = useState('');
   const [dCountry, setDCountry] = useState('');
-  const [dManufacturerIds, setDManufacturerIds] = useState<string[]>([]);
+  const [dCarsCount, setDCarsCount] = useState<number>(0);
+  const [dStaffCount, setDStaffCount] = useState<number>(0);
+  const [dManufacturerIds, setDManufacturerIds] = useState<number[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [cModel, setCModel] = useState('');
   const [cYear, setCYear] = useState('2025');
-  const [cSize, setCSize] = useState('2.0');
+  const [cSize, setCSize] = useState('2000');
   const [cColor, setCColor] = useState('black');
   const [cFuelType, setCFuelType] = useState<FuelType>('petrol');
   const [cPrice, setCPrice] = useState('25000');
@@ -141,9 +144,9 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
 
   // Dependency checks before deletion
   const getManufacturerBlockReason = (manufacturerId: string | number): string | null => {
-    const id = String(manufacturerId);
+    const id = Number(manufacturerId);
     const linkedCars = cars.filter(
-      (car) => String(car.manufacturer?.id ?? car.manufacturer_id ?? '') === id
+      (car) => Number(car.manufacturer?.id ?? car.manufacturer_id ?? 0) === id
     ).length;
     const linkedDealers = dealers.filter((dealer) =>
       getDealerManufacturerIds(dealer).includes(id)
@@ -178,19 +181,21 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
       setMName('');
       setMCountry('');
     } else if (tab === 'dealers') {
-      setDName('');
-      setDCity('');
-      setDCountry('');
-      setDManufacturerIds([]);
+        setDName('');
+        setDCity('');
+        setDCountry('');
+        setDCarsCount(0);
+        setDStaffCount(0);
+        setDManufacturerIds([]);
+        setFormError(null);
     } else {
       setCModel('');
       setCYear('2025');
-      setCSize('2.0');
+      setCSize('2000');
       setCColor('black');
       setCFuelType('petrol');
       setCPrice('25000');
       setCManufacturerId(manufacturers[0] ? String(manufacturers[0].id) : '');
-      setCDealerId(dealers[0] ? String(dealers[0].id) : '');
     }
 
     setModalOpen(true);
@@ -204,97 +209,135 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
     setModalOpen(true);
   };
 
-  const openEditDealer = (item: Dealer) => {
-    setTab('dealers');
-    setEditingId(item.id);
-    setDName(item.name ?? '');
-    setDCity(item.city ?? '');
-    setDCountry(item.country ?? '');
-    setDManufacturerIds(getDealerManufacturerIds(item));
-    setModalOpen(true);
-  };
+    const openEditDealer = (item: Dealer) => {
+        setNotice(null);
+        setError(null);
+        setFormError(null);
+        setTab('dealers');
+        setEditingId(item.id);
+        setDName(item.name ?? '');
+        setDCity(item.city ?? '');
+        setDCountry(item.country ?? '');
+        setDCarsCount(item.cars_count ?? 0);
+        setDStaffCount(item.staff_count ?? 0);
+        setDManufacturerIds(getDealerManufacturerIds(item));
+        setModalOpen(true);
+    };
 
   const openEditCar = (item: CarRecord) => {
     setTab('cars');
     setEditingId(item.id);
     setCModel(item.model ?? '');
     setCYear(String(item.year ?? 2025));
-    setCSize(String(item.size ?? 2.0));
+    setCSize(String(item.size ?? 0));
     setCColor(item.color ?? '');
     setCFuelType((item.fuel_type as FuelType) || 'petrol');
     setCPrice(String(item.price ?? 0));
     setCManufacturerId(String(item.manufacturer?.id ?? item.manufacturer_id ?? ''));
-    setCDealerId(String(item.dealer?.id ?? item.dealer_id ?? ''));
     setModalOpen(true);
   };
 
-  const toggleDealerManufacturer = (id: string) => {
-    setDManufacturerIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
+    const toggleDealerManufacturer = (id: number) => {
+        setDManufacturerIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+    };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    setNotice(null);
+    const extractApiError = (body: unknown, status: number): string => {
+        if (body && typeof body === 'object') {
+            const obj = body as { message?: unknown; errors?: Record<string, unknown> };
+            if (obj.errors && typeof obj.errors === 'object') {
+                const firstField = Object.values(obj.errors)[0];
+                if (Array.isArray(firstField) && typeof firstField[0] === 'string') {
+                    return firstField[0];
+                }
+            }
+            if (typeof obj.message === 'string' && obj.message.trim()) {
+                return obj.message;
+            }
+        }
+        return `Save error: HTTP ${status}`;
+    };
 
-    try {
-      let url = '';
-      let payload: Record<string, unknown> = {};
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        setNotice(null);
+        setFormError(null);
 
-      if (tab === 'manufacturers') {
-        url = editingId ? `${API_BASE}/manufacturers/${editingId}` : `${API_BASE}/manufacturers`;
-        payload = {
-          name: mName.trim(),
-          country: mCountry.trim() || null,
-        };
-      } else if (tab === 'dealers') {
-        url = editingId ? `${API_BASE}/dealers/${editingId}` : `${API_BASE}/dealers`;
-        payload = {
-          name: dName.trim(),
-          city: dCity.trim() || null,
-          country: dCountry.trim() || null,
-          manufacturer_ids: dManufacturerIds.map((id) => Number(id)),
-        };
-      } else {
-        url = editingId ? `${API_BASE}/cars/${editingId}` : `${API_BASE}/cars`;
-        payload = {
-          model: cModel.trim(),
-          year: Number(cYear),
-          size: Number(cSize),
-          color: cColor.trim(),
-          fuel_type: cFuelType,
-          price: Number(cPrice),
-          manufacturer_id: cManufacturerId ? Number(cManufacturerId) : null,
-          dealer_id: cDealerId ? Number(cDealerId) : null,
-        };
-      }
+        try {
+            let url = '';
+            let payload: Record<string, unknown> = {};
 
-      const res = await fetch(url, {
-        method: editingId ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
+            if (tab === 'manufacturers') {
+                url = editingId ? `${API_BASE}/manufacturers/${editingId}` : `${API_BASE}/manufacturers`;
+                payload = {
+                    name: mName.trim(),
+                    country: mCountry.trim() || null,
+                };
+            } else if (tab === 'dealers') {
+                if (dManufacturerIds.length === 0) {
+                    setFormError('Выберите хотя бы одного производителя.');
+                    return;
+                }
 
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || `Save error: HTTP ${res.status}`);
-      }
+                url = editingId ? `${API_BASE}/dealers/${editingId}` : `${API_BASE}/dealers`;
+                payload = {
+                    name: dName.trim(),
+                    city: dCity.trim(),
+                    country: dCountry.trim(),
+                    cars_count: Number(dCarsCount),
+                    staff_count: Number(dStaffCount),
+                    manufacturer_ids: dManufacturerIds.map(Number),
+                };
+            } else {
+                const parsedSize = Number.parseInt(cSize, 10);
+                url = editingId ? `${API_BASE}/cars/${editingId}` : `${API_BASE}/cars`;
+                payload = {
+                    model: cModel.trim(),
+                    year: Number(cYear),
+                    size: Number.isNaN(parsedSize) ? 0 : parsedSize,
+                    color: cColor.trim(),
+                    fuel_type: cFuelType,
+                    price: Number(cPrice),
+                    manufacturer_id: cManufacturerId ? Number(cManufacturerId) : null,
+                };
+            }
 
-      setModalOpen(false);
-      setNotice(editingId ? 'Entry updated.' : 'Entry added.');
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save the record.');
-    } finally {
-      setSaving(false);
-    }
-  };
+            const res = await fetch(url, {
+                method: editingId ? 'PUT' : 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify(payload),
+            });
+
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                const message = extractApiError(body, res.status);
+                if (modalOpen) {
+                    setFormError(message);
+                    return;
+                }
+                throw new Error(message);
+            }
+
+            setModalOpen(false);
+            setNotice(editingId ? 'Entry updated.' : 'Entry added.');
+            await loadAll();
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to save the record.';
+            if (modalOpen) {
+                setFormError(message);
+            } else {
+                setError(message);
+            }
+        } finally {
+            setSaving(false);
+        }
+    };
 
   const handleDelete = async (entity: EntityTab, id: string | number) => {
     setError(null);
@@ -475,66 +518,68 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
             </table>
           </div>
         ) : tab === 'dealers' ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3.5 px-4">ID</th>
-                  <th className="py-3.5 px-4">Name</th>
-                  <th className="py-3.5 px-4">City</th>
-                  <th className="py-3.5 px-4">Сountry</th>
-                  <th className="py-3.5 px-4">Cars count</th>
-                  <th className="py-3.5 px-4">Staff count</th>
-                  <th className="py-3.5 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {dealers.map((d) => {
-                  const blockReason = getDealerBlockReason(d.id);
-                  return (
-                    <tr key={d.id} className="hover:bg-slate-50/80 transition">
-                      <td className="py-3.5 px-4 text-slate-500 font-mono text-xs">#{d.id}</td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-900">{d.name}</td>
-                      <td className="py-3.5 px-4 text-slate-700">
-                        {[d.city, d.country].filter(Boolean).join(', ') || '—'}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs">
-                        {blockReason ? (
-                          <span className="inline-flex px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                            {blockReason}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">Can be deleted</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEditDealer(d)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(blockReason)}
-                            title={blockReason ?? 'Delete'}
-                            onClick={() => void handleDelete('dealers', d.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                              Delete
-                          </button>
-                        </div>
-                      </td>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                    <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        <th className="py-3.5 px-4">ID</th>
+                        <th className="py-3.5 px-4">Name</th>
+                        <th className="py-3.5 px-4">City</th>
+                        <th className="py-3.5 px-4">Country</th>
+                        <th className="py-3.5 px-4">Cars count</th>
+                        <th className="py-3.5 px-4">Staff count</th>
+                        <th className="py-3.5 px-4">Status</th>
+                        <th className="py-3.5 px-4 text-right">Action</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                    {dealers.map((d) => {
+                        const blockReason = getDealerBlockReason(d.id);
+                        return (
+                            <tr key={d.id} className="hover:bg-slate-50/80 transition">
+                                <td className="py-3.5 px-4 text-slate-500 font-mono text-xs">#{d.id}</td>
+                                <td className="py-3.5 px-4 font-semibold text-slate-900">{d.name}</td>
+                                <td className="py-3.5 px-4 text-slate-700">{d.city || '—'}</td>
+                                <td className="py-3.5 px-4 text-slate-700">{d.country || '—'}</td>
+                                <td className="py-3.5 px-4 text-slate-700 tabular-nums">{d.cars_count ?? 0}</td>
+                                <td className="py-3.5 px-4 text-slate-700 tabular-nums">{d.staff_count ?? 0}</td>
+                                <td className="py-3.5 px-4 text-xs">
+                                    {blockReason ? (
+                                        <span className="inline-flex px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                    {blockReason}
+                  </span>
+                                    ) : (
+                                        <span className="text-slate-400">Can be deleted</span>
+                                    )}
+                                </td>
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => openEditDealer(d)}
+                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                        >
+                                            <Pencil className="w-3.5 h-3.5" />
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(blockReason)}
+                                            title={blockReason ?? 'Delete'}
+                                            onClick={() => void handleDelete('dealers', d.id)}
+                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        );
+                    })}
+                    </tbody>
+                </table>
+            </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -551,40 +596,42 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+                <tbody className="divide-y divide-slate-100 text-sm">
                 {cars.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3.5 px-4 text-slate-500 font-mono text-xs">#{c.id}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">{c.model}</td>
-                    <td className="py-3.5 px-4 text-slate-700">{c.year}</td>
-                    <td className="py-3.5 px-4 text-slate-700">{c.fuel_type}</td>
-                    <td className="py-3.5 px-4 text-slate-700">
-                      {c.manufacturer?.name ?? '—'}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700">{c.dealer?.name ?? '—'}</td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditCar(c)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          Изменить
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete('cars', c.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Удалить
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+                    <tr key={c.id} className="hover:bg-slate-50/80 transition">
+                        <td className="py-3.5 px-4 text-slate-500 font-mono text-xs">#{c.id}</td>
+                        <td className="py-3.5 px-4 font-semibold text-slate-900">{c.model}</td>
+                        <td className="py-3.5 px-4 text-slate-700">{c.year}</td>
+                        <td className="py-3.5 px-4 text-slate-700">{c.size}</td>
+                        <td className="py-3.5 px-4 text-slate-700">{c.color}</td>
+                        <td className="py-3.5 px-4 text-slate-700">{c.fuel_type || '—'}</td>
+                        <td className="py-3.5 px-4 text-slate-700 tabular-nums">{c.price ?? '—'}</td>
+                        <td className="py-3.5 px-4 text-slate-700">
+                            {c.manufacturer?.name ?? '—'}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => openEditCar(c)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                    Изменить
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => void handleDelete('cars', c.id)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                                >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Удалить
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
                 ))}
-              </tbody>
+                </tbody>
             </table>
           </div>
         )}
@@ -632,6 +679,11 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
 
             {tab === 'dealers' && (
               <div className="space-y-3">
+                  {formError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                          {formError}
+                      </div>
+                  )}
                 <input
                   type="text"
                   required
@@ -655,26 +707,41 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
                     placeholder="Country"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={dCarsCount}
+                    onChange={(e) => setDCarsCount(Number(e.target.value))}
+                    placeholder="Cars count"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={dStaffCount}
+                    onChange={(e) => setDStaffCount(Number(e.target.value))}
+                    placeholder="Staff count"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-slate-600">Dealer's manufacturers</p>
                   <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 p-2 space-y-1">
-                    {manufacturers.map((m) => {
-                      const id = String(m.id);
-                      return (
-                        <label
-                          key={id}
-                          className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={dManufacturerIds.includes(id)}
-                            onChange={() => toggleDealerManufacturer(id)}
-                          />
-                          <span>{m.name}</span>
-                        </label>
-                      );
-                    })}
+                      {manufacturers.map((m) => {
+                          const id = Number(m.id);
+                          return (
+                              <label key={id} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                                  <input
+                                      type="checkbox"
+                                      checked={dManufacturerIds.includes(id)}
+                                      onChange={() => toggleDealerManufacturer(id)}
+                                  />
+                                  <span>{m.name}</span>
+                              </label>
+                          );
+                      })}
                   </div>
                 </div>
               </div>
@@ -682,6 +749,11 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
 
             {tab === 'cars' && (
               <div className="space-y-3">
+                {formError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                      {formError}
+                  </div>
+                )}
                 <input
                   type="text"
                   required
@@ -701,7 +773,8 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
                   />
                   <input
                     type="number"
-                    step="0.1"
+                    step="1"
+                    min="1"
                     required
                     value={cSize}
                     onChange={(e) => setCSize(e.target.value)}
@@ -738,26 +811,14 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <select
-                    value={cManufacturerId}
-                    onChange={(e) => setCManufacturerId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                  >
-                    <option value="">Select a manufacturer</option>
-                    {manufacturers.map((m) => (
-                      <option key={m.id} value={String(m.id)}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={cDealerId}
-                    onChange={(e) => setCDealerId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                  >
-                    <option value="">Select a dealer</option>
-                    {dealers.map((d) => (
-                      <option key={d.id} value={String(d.id)}>
-                        {d.name}
+                      required
+                      value={cManufacturerId}
+                      onChange={(e) => setCManufacturerId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                      <option value="">Select a manufacturer</option>
+                      {manufacturers.map((m) => (
+                          <option key={m.id} value={String(m.id)}>
+                              {m.name}
                       </option>
                     ))}
                   </select>
@@ -775,7 +836,7 @@ export default function EditCarsPage({ onBack }: EditCarsPageProps) {
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || (tab === 'dealers' && dManufacturerIds.length === 0)}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
               >
                 {saving ? 'Saving...' : 'Save'}

@@ -19,6 +19,7 @@ import EditCarsPage from './edit_cars_page';
 // CONFIGURATION API
 // ============================================================
 const API_URL = '/api/cars';
+const API_DEALERS_URL = '/api/dealers';
 
 type FuelTypeKey = 'petrol' | 'diesel' | 'electric';
 
@@ -32,6 +33,7 @@ interface ManufacturerRef {
     id: number | string;
     name: string;
     country?: string | null;
+    dealers?: DealerRef[];
 }
 
 interface DealerRef {
@@ -39,6 +41,7 @@ interface DealerRef {
     name: string;
     city?: string | null;
     country?: string | null;
+    manufacturers?: ManufacturerRef[];
 }
 
 interface CarItem {
@@ -116,6 +119,7 @@ export default function App() {
     const [view, setView] = useState<'list' | 'edit'>('list');
 
     const [cars, setCars] = useState<CarItem[]>([]);
+    const [dealers, setDealers] = useState<DealerRef[]>([]);
     const [page, setPage] = useState<number>(1);
     const [perPage] = useState<number>(15);
     const [meta, setMeta] = useState<PaginationMeta>({
@@ -133,7 +137,7 @@ export default function App() {
     const [fuelFilter, setFuelFilter] = useState<string>('');
     const [colorFilter, setColorFilter] = useState<string>('');
 
-    const fetchCars = useCallback(async () => {
+    const fetchCars = useCallback(async (signal?: AbortSignal) => {
         setLoading(true);
         setError(null);
 
@@ -150,20 +154,86 @@ export default function App() {
 
             const response = await fetch(`${API_URL}?${params.toString()}`, {
                 headers: { Accept: 'application/json' },
+                signal,
             });
 
             if (!response.ok) {
-                throw new Error(`Server error: HTTP ${response.status}`); }  const json = (await response.json()) as CarsApiResponse | CarItem[]; const rows = Array.isArray(json) ? json : json.data ?? []; const responseMeta = Array.isArray(json) ? undefined : json.meta;  setCars(rows); setMeta({ current_page: responseMeta?.current_page ?? page, last_page: responseMeta?.last_page ?? 1, total: responseMeta?.total ?? rows.length, }); } catch (err) { setCars([]); setError( err instanceof Error ? err.message : `Не удалось загрузить данные с ${API_URL}. Проверьте работу backend.`
-        );
+                throw new Error(`Server error: HTTP ${response.status}`);
+            }
+
+            const json = (await response.json()) as
+                | CarsApiResponse
+                | CarItem[]
+                | (Partial<CarsApiResponse> & {
+                current_page?: number;
+                last_page?: number;
+                total?: number;
+            });
+
+            const rows = Array.isArray(json) ? json : json.data ?? [];
+            const responseMeta = Array.isArray(json)
+                ? undefined
+                : json.meta ?? {
+                current_page: json.current_page,
+                last_page: json.last_page,
+                total: json.total,
+            };
+
+            setCars(rows);
+            setMeta({
+                current_page: responseMeta?.current_page ?? page,
+                last_page: responseMeta?.last_page ?? 1,
+                total: responseMeta?.total ?? rows.length,
+            });
+        } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+                return;
+            }
+            setCars([]);
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : `Не удалось загрузить данные с ${API_URL}. Проверьте работу backend.`
+            );
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) {
+                setLoading(false);
+            }
         }
     }, [page, perPage, search, manufacturerFilter, dealerFilter, fuelFilter, colorFilter]);
 
     useEffect(() => {
-        if (view === 'list') {
-            void fetchCars();
-        }
+        const controller = new AbortController();
+
+        (async () => {
+            try {
+                const response = await fetch(API_DEALERS_URL, {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal,
+                });
+                if (!response.ok) return;
+
+                const json: unknown = await response.json();
+                const list = Array.isArray(json)
+                    ? (json as DealerRef[])
+                    : json && typeof json === 'object' && Array.isArray((json as { data?: unknown }).data)
+                        ? ((json as { data: DealerRef[] }).data)
+                        : [];
+
+                setDealers(list);
+            } catch (err) {
+                if (err instanceof DOMException && err.name === 'AbortError') return;
+            }
+        })();
+
+        return () => controller.abort();
+    }, []);
+
+    useEffect(() => {
+        if (view !== 'list') return;
+        const controller = new AbortController();
+        void fetchCars(controller.signal);
+        return () => controller.abort();
     }, [view, fetchCars]);
 
     const manufacturerOptions = useMemo(() => {
@@ -174,13 +244,21 @@ export default function App() {
             if (id !== null && id !== undefined && !map.has(String(id))) {
                 map.set(String(id), {
                     id: String(id),
-                    name: m?.name ?? `Manufacturer #${id}`, country: m?.country ?? '', }); } }); return Array.from(map.values()); }, [cars]);  const dealerOptions = useMemo(() => { const map = new Map<string, { id: string; name: string; city: string }>(); cars.forEach((car) => { const d = car.dealer; const id = d?.id ?? car.dealer_id; if (id !== null && id !== undefined && !map.has(String(id))) { map.set(String(id), { id: String(id), name: d?.name ?? `Dealer #${id}`,
-        city: d?.city ?? '',
-    });
-    }
-    });
+                    name: m?.name ?? `Manufacturer #${id}`,
+                    country: m?.country ?? '',
+                });
+            }
+        });
         return Array.from(map.values());
     }, [cars]);
+
+    const dealerOptions = useMemo(() => {
+        return dealers.map((d) => ({
+            id: String(d.id),
+            name: d.name,
+            city: d.city ?? '',
+        }));
+    }, [dealers]);
 
     const colorOptions = useMemo(() => {
         const set = new Set<string>(
@@ -381,50 +459,66 @@ export default function App() {
                                                     {car.year}
                                                 </td>
                                                 <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1.5">
-                              <Gauge className="w-3.5 h-3.5 text-slate-400" />
-                                {car.size}
-                            </span>
+                                                <span className="inline-flex items-center gap-1.5">
+                                                  <Gauge className="w-3.5 h-3.5 text-slate-400" />
+                                                    {car.size}
+                                                </span>
+                                                                    </td>
+                                                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                                <span className="inline-flex items-center gap-2">
+                                                  <span
+                                                      className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0"
+                                                      style={{ backgroundColor: getColorPreview(car.color) }}
+                                                  />
+                                                  <span className="capitalize text-slate-700">{car.color}</span>
+                                                </span>
+                                                                    </td>
+                                                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                                <span
+                                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${fuel.badgeClass}`}
+                                                >
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${fuel.dotClass}`} />
+                                                    {fuel.label}
+                                                </span>
                                                 </td>
-                                                <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-2">
-                              <span
-                                  className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0"
-                                  style={{ backgroundColor: getColorPreview(car.color) }}
-                              />
-                              <span className="capitalize text-slate-700">{car.color}</span>
-                            </span>
-                                                </td>
-                                                <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${fuel.badgeClass}`} > <span className={`w-1.5 h-1.5 rounded-full ${fuel.dotClass}`} />
-                                {fuel.label}
-                            </span>
-                                                </td>
-                                                <td className="py-3.5 px-4 text-right font-semibold text-slate-900 whitespace-nowrap">
-                                                    {formatPrice(car.price)}
-                                                </td>
-                                                <td className="py-3.5 px-4">
-                                                    {car.manufacturer ? (
-                                                        <div className="inline-flex items-center gap-1.5 text-slate-800">
-                                                            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                                            <span>{car.manufacturer.name}</span>
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-slate-400">—</span>
-                                                    )}
-                                                </td>
-                                                <td className="py-3.5 px-4">
-                                                    {car.dealer ? (
-                                                        <div className="inline-flex items-center gap-1.5 text-slate-800">
-                                                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                                            <span>{car.dealer.name}</span>
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-slate-400">—</span>
-                                                    )}
-                                                </td>
-                                            </tr>
+                                                    <td className="py-3.5 px-4 text-right font-semibold text-slate-900 whitespace-nowrap">
+                                                        {formatPrice(car.price)}
+                                                    </td>
+                                                    <td className="py-3.5 px-4">
+                                                        {car.manufacturer ? (
+                                                            <div className="inline-flex items-center gap-1.5 text-slate-800">
+                                                                <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                                <span>{car.manufacturer.name}</span>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-slate-400">—</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-3.5 px-4">
+                                                        {(() => {
+                                                            const linkedDealers =
+                                                                car.manufacturer?.dealers &&
+                                                                car.manufacturer.dealers.length > 0
+                                                                    ? car.manufacturer.dealers
+                                                                    : car.dealer
+                                                                        ? [car.dealer]
+                                                                        : [];
+
+                                                            if (linkedDealers.length === 0) {
+                                                                return <span className="text-slate-400">—</span>;
+                                                            }
+
+                                                            return (
+                                                                <div className="inline-flex items-center gap-1.5 text-slate-800">
+                                                                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                                    <span>
+                                                                            {linkedDealers.map((d) => d.name).join(', ')}
+                                                                        </span>
+                                                                </div>
+                                                            );
+                                                        })()}
+                                                    </td>
+                                                </tr>
                                         );
                                     })}
                                     </tbody>

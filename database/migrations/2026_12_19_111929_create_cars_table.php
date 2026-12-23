@@ -14,11 +14,6 @@ return new class extends Migration
                 ->constrained('manufacturers')
                 ->cascadeOnUpdate()
                 ->restrictOnDelete();
-            $table->foreignId('dealer_id')
-                ->nullable()
-                ->constrained('dealers')
-                ->cascadeOnUpdate()
-                ->nullOnDelete();
             $table->string('model');
             $table->unsignedSmallInteger('year');
             $table->unsignedInteger('size');
@@ -26,8 +21,7 @@ return new class extends Migration
             $table->enum('fuel_type', ['petrol', 'diesel', 'electric']);
             $table->decimal('price', 12, 2);
             $table->timestamps();
-
-            $table->index(['manufacturer_id', 'dealer_id']);
+            $table->index(['manufacturer_id']);
             $table->index(['size', 'color', 'fuel_type']);
         });
     }

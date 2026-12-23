@@ -12,7 +12,7 @@ class StoreCarRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return false;
+        return true;
     }
 
     /**
@@ -23,7 +23,13 @@ class StoreCarRequest extends FormRequest
     public function rules(): array
     {
         return [
-            //
+            'manufacturer_id' => ['required', 'integer', 'exists:manufacturers,id'],
+            'model' => ['required', 'string', 'max:255'],
+            'year' => ['required', 'integer', 'min:1900', 'max:2100'],
+            'size' => ['required', 'integer', 'min:1'],
+            'color' => ['nullable', 'string', 'max:255'],
+            'fuel_type' => ['nullable', 'string', 'max:255'],
+            'price' => ['required', 'numeric', 'min:0'],
         ];
     }
 }
